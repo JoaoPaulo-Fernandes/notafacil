@@ -160,8 +160,10 @@
     .scan-question-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 8px; }
     .scan-question { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 7px 8px; border: 1px solid #edf0f5; border-radius: 8px; background: #fff; }
     .scan-question.uncertain { border-color: #efcf91; background: #fffaf0; }
+    .scan-question.annulled, .question-item.annulled { border-color: #edcccc; background: #fff6f6; }
     .scan-question .question-number { flex: 0 0 auto; }
     .review-label { color: var(--amber); font-size: 10px; font-weight: 750; }
+    .annulled-label { color: var(--red); font-size: 10px; font-weight: 750; white-space: nowrap; }
     .uncertain-badge { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 20px; background: var(--amber-soft); color: var(--amber); font-size: 11px; font-weight: 720; }
     .privacy-note { margin-top: 12px; color: #687386; font-size: 11px; }
     .camera-frame { position: relative; display: flex; justify-content: center; width: fit-content; max-width: 100%; margin: 14px auto; overflow: hidden; border: 1px solid #252d3b; border-radius: 12px; background: #10141d; }
@@ -170,18 +172,20 @@
     .camera-status { min-height: 26px; color: #596783; text-align: center; font-size: 13px; font-weight: 720; }
     .live-result { margin: 14px auto 0; padding: 17px; border: 1px solid #dfe9e5; border-radius: 12px; background: #f7fcfa; }
     .live-result h2 { margin: 0 0 12px; font-size: 16px; }
-    .live-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .live-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
     .live-stat { padding: 11px 8px; border-radius: 9px; background: white; text-align: center; }
     .live-stat strong { display: block; font-size: 23px; line-height: 1.2; }
     .live-stat span { color: var(--muted); font-size: 11px; }
     .live-stat.good strong { color: var(--green); }
     .live-stat.bad strong { color: var(--red); }
     .live-stat.review strong { color: var(--amber); }
+    .live-stat.annulled strong { color: var(--red); }
     .live-answers { display: grid; grid-template-columns: repeat(auto-fill, minmax(105px, 1fr)); gap: 6px; margin: 12px 0; }
     .live-answer { padding: 7px 8px; border: 1px solid var(--line); border-radius: 8px; background: white; font-size: 11px; }
     .live-answer.correct { border-color: #b6dfcf; color: var(--green); }
     .live-answer.incorrect { border-color: #edcccc; color: var(--red); }
     .live-answer.uncertain { border-color: #efcf91; color: var(--amber); }
+    .live-answer.annulled { border-color: #edcccc; color: var(--red); }
     .camera-actions { display: flex; justify-content: center; gap: 8px; margin-top: 13px; }
     .visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; }
     [hidden] { display: none !important; }
@@ -228,6 +232,7 @@
       .student-head { padding: 11px; }
       .student-answers { gap: 5px; padding: 11px; }
       .student-answers .question-item { flex: 1 1 160px; }
+      .live-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .field-row { grid-template-columns: 1fr; }
     }
     @media (max-width: 400px) {
@@ -377,11 +382,19 @@
       }
 
       function scoreFor(exam, student) {
+        const annulledQuestions = Array.isArray(student.annulledQuestions) ? student.annulledQuestions : [];
         const correct = student.answers.reduce(function (sum, answer, index) {
-          return sum + (answer && answer === exam.answerKey[index] ? 1 : 0);
+          return sum + (annulledQuestions.indexOf(index) === -1 && answer && answer === exam.answerKey[index] ? 1 : 0);
         }, 0);
         const score = exam.answerKey.length ? correct * exam.totalPoints / exam.answerKey.length : 0;
-        return { correct: correct, score: score, answered: student.answers.filter(Boolean).length };
+        return { correct: correct, score: score, answered: student.answers.filter(Boolean).length, annulled: annulledQuestions.length };
+      }
+
+      function isStudentComplete(exam, student) {
+        const annulledQuestions = Array.isArray(student.annulledQuestions) ? student.annulledQuestions : [];
+        return exam.answerKey.every(Boolean) && student.answers.every(function (answer, index) {
+          return Boolean(answer) || annulledQuestions.indexOf(index) !== -1;
+        });
       }
 
       function formatScore(score, points) {
@@ -435,7 +448,7 @@
         const exams = showAll ? state.exams : state.exams.slice(0, 5);
         const students = getAllStudents();
         const graded = students.filter(function (entry) {
-          return entry.student.answers.every(Boolean) && entry.exam.answerKey.every(Boolean);
+          return isStudentComplete(entry.exam, entry.student);
         });
         const average = graded.length ? graded.reduce(function (sum, entry) {
           return sum + scoreFor(entry.exam, entry.student).score / entry.exam.totalPoints * 100;
@@ -504,19 +517,21 @@
 
       function studentCard(exam, student) {
         const score = scoreFor(exam, student);
-        const complete = student.answers.every(Boolean) && exam.answerKey.every(Boolean);
+        const complete = isStudentComplete(exam, student);
         const reviewCount = Array.isArray(student.reviewQuestions) ? student.reviewQuestions.length : 0;
+        const annulledQuestions = Array.isArray(student.annulledQuestions) ? student.annulledQuestions : [];
         const answers = student.answers.map(function (answer, index) {
           const correctAnswer = exam.answerKey[index];
+          const annulled = annulledQuestions.indexOf(index) !== -1;
           const needsReview = Array.isArray(student.reviewQuestions) && student.reviewQuestions.indexOf(index) !== -1;
-          return `<div class="question-item"><span class="question-number">Q${index + 1}</span><div class="options">${lettersFor(exam).map(function (letter) {
+          return `<div class="question-item ${annulled ? "annulled" : ""}"><span class="question-number">Q${index + 1}</span><div class="options">${lettersFor(exam).map(function (letter) {
             const selected = answer === letter;
-            const resultClass = selected && correctAnswer ? (selected && letter === correctAnswer ? "correct" : "wrong") : "";
-            return `<button class="option ${selected ? "selected" : ""} ${resultClass}" type="button" aria-label="${escapeHtml(student.name)}, questão ${index + 1}, alternativa ${letter}${selected ? ", selecionada" : ""}" aria-pressed="${selected}" data-student-answer="${escapeHtml(student.id)}" data-question="${index}" data-option="${letter}">${letter}</button>`;
-          }).join("")}</div>${needsReview ? '<span class="review-label">Revisar</span>' : ""}</div>`;
+            const resultClass = !annulled && selected && correctAnswer ? (letter === correctAnswer ? "correct" : "wrong") : "";
+            return `<button class="option ${selected ? "selected" : ""} ${resultClass}" type="button" aria-label="${escapeHtml(student.name)}, questão ${index + 1}, alternativa ${letter}${selected ? ", selecionada" : ""}${annulled ? ", questão anulada por marcações múltiplas" : ""}" aria-pressed="${selected}" data-student-answer="${escapeHtml(student.id)}" data-question="${index}" data-option="${letter}">${letter}</button>`;
+          }).join("")}</div>${annulled ? '<span class="annulled-label">Anulada</span>' : needsReview ? '<span class="review-label">Revisar</span>' : ""}</div>`;
         }).join("");
         return `<article class="student-card">
-          <div class="student-head"><div class="student-identity"><a class="student-photo" ${student.photo ? `href="${student.photo}" target="_blank" rel="noopener noreferrer" aria-label="Abrir foto da folha de ${escapeHtml(student.name)}"` : 'href="#" aria-label="Sem foto anexada"'}>${student.photo ? `<img src="${student.photo}" alt="">` : "▧"}</a><div><span class="student-name">${escapeHtml(student.name)}</span><span class="student-meta">${score.answered}/${exam.questionCount} respostas marcadas${student.photo ? " · foto anexada" : ""}${reviewCount ? ` · ${reviewCount} leitura${reviewCount === 1 ? "" : "s"} para revisar` : ""}</span></div></div><div class="score ${complete ? "" : "pending"}">${complete ? formatScore(score.score, exam.totalPoints) : "Em correção"}</div></div>
+          <div class="student-head"><div class="student-identity"><a class="student-photo" ${student.photo ? `href="${student.photo}" target="_blank" rel="noopener noreferrer" aria-label="Abrir foto da folha de ${escapeHtml(student.name)}"` : 'href="#" aria-label="Sem foto anexada"'}>${student.photo ? `<img src="${student.photo}" alt="">` : "▧"}</a><div><span class="student-name">${escapeHtml(student.name)}</span><span class="student-meta">${score.answered}/${exam.questionCount} respostas marcadas${score.annulled ? ` · ${score.annulled} questão${score.annulled === 1 ? "" : "ões"} anulada${score.annulled === 1 ? "" : "s"}` : ""}${student.photo ? " · foto anexada" : ""}${reviewCount ? ` · ${reviewCount} leitura${reviewCount === 1 ? "" : "s"} para revisar` : ""}</span></div></div><div class="score ${complete ? "" : "pending"}">${complete ? formatScore(score.score, exam.totalPoints) : "Em correção"}</div></div>
           <div class="student-answers">${answers}</div>
         </article>`;
       }
@@ -524,12 +539,12 @@
       function renderResults() {
         const rows = getAllStudents().map(function (entry) {
           const result = scoreFor(entry.exam, entry.student);
-          const complete = entry.student.answers.every(Boolean) && entry.exam.answerKey.every(Boolean);
-          return `<tr><td><strong>${escapeHtml(entry.student.name)}</strong></td><td>${escapeHtml(entry.exam.title)}</td><td>${examContext(entry.exam)}</td><td>${entry.exam.subject ? escapeHtml(entry.exam.subject) : "—"}</td><td>${complete ? formatScore(result.score, entry.exam.totalPoints) : "Em correção"}</td><td>${complete ? `${result.correct}/${entry.exam.questionCount}` : `${result.answered}/${entry.exam.questionCount}`}</td><td><button class="text-link" type="button" data-open-exam="${escapeHtml(entry.exam.id)}" data-open-tab="students">Abrir prova →</button></td></tr>`;
+          const complete = isStudentComplete(entry.exam, entry.student);
+          return `<tr><td><strong>${escapeHtml(entry.student.name)}</strong></td><td>${escapeHtml(entry.exam.title)}</td><td>${examContext(entry.exam)}</td><td>${entry.exam.subject ? escapeHtml(entry.exam.subject) : "—"}</td><td>${complete ? formatScore(result.score, entry.exam.totalPoints) : "Em correção"}</td><td>${complete ? `${result.correct}/${entry.exam.questionCount}` : `${result.answered}/${entry.exam.questionCount}`}</td><td>${result.annulled}</td><td><button class="text-link" type="button" data-open-exam="${escapeHtml(entry.exam.id)}" data-open-tab="students">Abrir prova →</button></td></tr>`;
         }).join("");
         content.innerHTML = `<div class="welcome"><div><h1>Resultados</h1><p>Notas calculadas a partir das respostas conferidas.</p></div><button class="button" type="button" data-action="export-all">↧ Exportar para Excel</button></div>
           <section class="panel"><div class="panel-head"><div><h2>Notas dos estudantes</h2><p>${getAllStudents().length} ${getAllStudents().length === 1 ? "folha registrada" : "folhas registradas"}</p></div></div>
-          ${rows ? `<div class="results-table-wrap"><table class="results-table"><thead><tr><th>Estudante</th><th>Prova</th><th>Curso / ano / turma</th><th>Disciplina</th><th>Nota</th><th>Acertos / respostas</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><span class="empty-icon" aria-hidden="true">▥</span><h3>As notas vão aparecer aqui</h3><p>Cadastre uma prova, preencha o gabarito e adicione estudantes para acompanhar os resultados.</p><button class="button" type="button" data-view="exams">Ver minhas provas</button></div>`}</section>`;
+          ${rows ? `<div class="results-table-wrap"><table class="results-table"><thead><tr><th>Estudante</th><th>Prova</th><th>Curso / ano / turma</th><th>Disciplina</th><th>Nota</th><th>Acertos / respostas</th><th>Questões anuladas</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><span class="empty-icon" aria-hidden="true">▥</span><h3>As notas vão aparecer aqui</h3><p>Cadastre uma prova, preencha o gabarito e adicione estudantes para acompanhar os resultados.</p><button class="button" type="button" data-view="exams">Ver minhas provas</button></div>`}</section>`;
       }
 
       function openExam(id, tab) {
@@ -554,16 +569,17 @@
       }
 
       function exportRows(exams) {
-        const columns = ["Prova", "Curso técnico", "Ano", "Turma", "Disciplina", "Estudante", "Nota", "Valor total", "Acertos", "Questões", "Percentual"].concat(
+        const columns = ["Prova", "Curso técnico", "Ano", "Turma", "Disciplina", "Estudante", "Nota", "Valor total", "Acertos", "Questões anuladas", "Questões", "Percentual"].concat(
           exams.length === 1 ? exams[0].answerKey.map(function (_, index) { return "Q" + (index + 1); }) : []
         );
         const data = [columns];
         exams.forEach(function (exam) {
           exam.students.forEach(function (student) {
             const result = scoreFor(exam, student);
-            const complete = student.answers.every(Boolean) && exam.answerKey.every(Boolean);
-            const row = [exam.title, exam.courseName || "", exam.schoolYear ? exam.schoolYear + "º ano" : "", exam.className, exam.subject || "", student.name, complete ? result.score.toFixed(2).replace(".", ",") : "", exam.totalPoints, result.correct, exam.questionCount, complete ? (result.score / exam.totalPoints * 100).toFixed(1).replace(".", ",") + "%" : ""];
-            if (exams.length === 1) row.push.apply(row, student.answers.map(function (answer) { return answer || ""; }));
+            const complete = isStudentComplete(exam, student);
+            const annulledQuestions = Array.isArray(student.annulledQuestions) ? student.annulledQuestions : [];
+            const row = [exam.title, exam.courseName || "", exam.schoolYear ? exam.schoolYear + "º ano" : "", exam.className, exam.subject || "", student.name, complete ? result.score.toFixed(2).replace(".", ",") : "", exam.totalPoints, result.correct, result.annulled, exam.questionCount, complete ? (result.score / exam.totalPoints * 100).toFixed(1).replace(".", ",") + "%" : ""];
+            if (exams.length === 1) row.push.apply(row, student.answers.map(function (answer, index) { return annulledQuestions.indexOf(index) !== -1 ? "" : answer || ""; }));
             data.push(row);
           });
         });
@@ -631,7 +647,10 @@
             (student.photo === null || (typeof student.photo === "string" && /^data:image\/jpeg;base64,[a-z0-9+/]+=*$/i.test(student.photo))) &&
             (student.createdAt === undefined || (typeof student.createdAt === "string" && !Number.isNaN(Date.parse(student.createdAt)))) &&
             (student.reviewQuestions === undefined || (Array.isArray(student.reviewQuestions) &&
-              student.reviewQuestions.every(function (index) { return Number.isInteger(index) && index >= 0 && index < exam.questionCount; })));
+              student.reviewQuestions.every(function (index) { return Number.isInteger(index) && index >= 0 && index < exam.questionCount; }))) &&
+            (student.annulledQuestions === undefined || (Array.isArray(student.annulledQuestions) &&
+              new Set(student.annulledQuestions).size === student.annulledQuestions.length &&
+              student.annulledQuestions.every(function (index) { return Number.isInteger(index) && index >= 0 && index < exam.questionCount; })));
           });
         });
       }
@@ -681,7 +700,7 @@
           <text x="400" y="97" text-anchor="middle" textLength="650" lengthAdjust="spacingAndGlyphs" font-family="Arial,sans-serif" font-size="12" fill="#333">${examContext(exam)}</text>
           <text x="400" y="120" text-anchor="middle" textLength="650" lengthAdjust="spacingAndGlyphs" font-family="Arial,sans-serif" font-size="13" fill="#333">${exam.subject ? escapeHtml(exam.subject) + " · " : ""}${questionCountLabel(exam)} · Código ${examCode(exam)}</text>
           <text x="93" y="145" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#111">Nome do estudante:</text><line x1="222" y1="148" x2="707" y2="148" stroke="#555" stroke-width="1"/>
-          <text x="93" y="174" font-family="Arial,sans-serif" font-size="11" fill="#333">Use lápis escuro. Preencha uma única bolha por questão. Não dobre nem cubra os quadrados pretos dos cantos.</text>
+          <text x="93" y="174" font-family="Arial,sans-serif" font-size="11" fill="#333">Use lápis escuro e marque apenas uma bolha por questão. Duas ou mais marcações anulam a questão. Não cubra os quadrados pretos.</text>
           ${questions}
           <text x="400" y="1065" text-anchor="middle" class="meta" font-family="Arial,sans-serif" font-size="11" fill="#333">Nota Clara · ${examCode(exam)} · Recorte e devolva junto com a avaliação.</text>`;
         document.getElementById("printPreview").innerHTML = `<div class="print-controls"><button class="button secondary" type="button" data-action="close-print">Voltar</button><span class="scan-progress">A4 horizontal · duas fichas compactas · recorte no traço pontilhado</span><button class="button" type="button" data-action="do-print">Imprimir 2 fichas</button></div><div class="print-sheet"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1640 1131" role="img" aria-label="Duas fichas-resposta compactas para recortar">
@@ -742,17 +761,21 @@
           const reviewQuestions = exam.answerKey.map(function (_, index) {
             const answer = activeScan.answers[index];
             const uncertain = activeScan.uncertain.indexOf(index) !== -1;
-            return `<div class="scan-question ${uncertain ? "uncertain" : ""}"><span class="question-number">Q${index + 1}</span><div class="options">${lettersFor(exam).map(function (letter) {
+            const annulled = activeScan.annulledQuestions.indexOf(index) !== -1;
+            return `<div class="scan-question ${annulled ? "annulled" : uncertain ? "uncertain" : ""}"><span class="question-number">Q${index + 1}</span><div class="options">${lettersFor(exam).map(function (letter) {
               const selected = answer === letter;
-              return `<button class="option ${selected ? "selected" : ""}" type="button" aria-label="Questão ${index + 1}, alternativa ${letter}" aria-pressed="${selected}" data-scan-question="${index}" data-option="${letter}">${letter}</button>`;
-            }).join("")}</div>${uncertain ? '<span class="review-label">Revisar</span>' : ""}</div>`;
+              return `<button class="option ${selected ? "selected" : ""}" type="button" aria-label="Questão ${index + 1}, alternativa ${letter}${annulled ? ", anulada por marcações múltiplas" : ""}" aria-pressed="${selected}" data-scan-question="${index}" data-option="${letter}">${letter}</button>`;
+            }).join("")}</div>${annulled ? '<span class="annulled-label">Anulada</span>' : uncertain ? '<span class="review-label">Revisar</span>' : ""}</div>`;
           }).join("");
           const studentOptions = exam.students.map(function (student) {
             return `<option value="${escapeHtml(student.id)}">${escapeHtml(student.name)}</option>`;
           }).join("");
+          const scanNotices = [];
+          if (activeScan.annulledQuestions.length) scanNotices.push(`${activeScan.annulledQuestions.length} anulada${activeScan.annulledQuestions.length === 1 ? "" : "s"}`);
+          if (activeScan.uncertain.length) scanNotices.push(`${activeScan.uncertain.length} para revisar`);
           content.innerHTML = `<button class="back-link" type="button" data-action="cancel-scan">← Cancelar leitura</button>
-            <div class="detail-title"><div><h1>Conferir folha ${scanIndex + 1} de ${total}</h1><p>${escapeHtml(activeScan.fileName)} · ${escapeHtml(exam.title)} · ${examDescriptor(exam)}</p></div><span class="uncertain-badge">${activeScan.uncertain.length ? `⚠ ${activeScan.uncertain.length} para revisar` : "✓ Leitura inicial concluída"}</span></div>
-            <section class="section-card"><h2>Revise antes de salvar</h2><p>A leitura é uma sugestão baseada nos círculos preenchidos. Confira todas as alternativas, principalmente as marcadas em âmbar.</p>
+            <div class="detail-title"><div><h1>Conferir folha ${scanIndex + 1} de ${total}</h1><p>${escapeHtml(activeScan.fileName)} · ${escapeHtml(exam.title)} · ${examDescriptor(exam)}</p></div><span class="uncertain-badge">${scanNotices.length ? `⚠ ${scanNotices.join(" · ")}` : "✓ Leitura inicial concluída"}</span></div>
+            <section class="section-card"><h2>Revise antes de salvar</h2><p>A leitura é uma sugestão baseada nos círculos preenchidos. Confira todas as alternativas; questões com mais de uma marcação ficam anuladas, mas você pode corrigir a leitura nesta tela.</p>
               <div class="scan-tools"><div class="field"><label for="scanStudentSelect">Estudante</label><select id="scanStudentSelect"><option value="">Selecione ou cadastre</option>${studentOptions}<option value="__new__">＋ Cadastrar estudante…</option></select></div><div class="field" id="scanNewStudentField" hidden><label for="scanNewStudentName">Nome do estudante</label><input id="scanNewStudentName" maxlength="80" placeholder="Nome e sobrenome"></div>
               <span class="scan-progress">Foto ${scanIndex + 1}/${total}</span></div>
               <div class="image-preview visible"><img src="${activeScan.dataUrl}" alt="Foto enviada para leitura"></div>
@@ -801,9 +824,11 @@
           }
           document.getElementById("scanInstruction").textContent = "Corrigindo perspectiva e identificando marcações…";
           try {
-            activeScan.answers = await recognizeSheet(exam, activeScan);
+            const recognition = await recognizeSheet(exam, activeScan);
+            activeScan.answers = recognition.answers;
+            activeScan.annulledQuestions = recognition.annulledQuestions;
             activeScan.uncertain = activeScan.answers.reduce(function (uncertain, answer, index) {
-              if (!answer) uncertain.push(index);
+              if (!answer && activeScan.annulledQuestions.indexOf(index) === -1) uncertain.push(index);
               return uncertain;
             }, []);
             render();
@@ -824,7 +849,7 @@
             <div id="liveResult" class="live-result" hidden></div>
             <div class="camera-actions"><button class="button secondary" type="button" data-action="choose-camera-files">Escolher fotos</button><button class="button secondary" type="button" data-action="retry-camera">Tentar novamente</button><button class="button" type="button" data-action="scan-again" hidden id="scanAgainButton">Ler próxima ficha</button></div>
           </section>
-          <div class="tip"><span aria-hidden="true">✓</span><div><strong>Leitura no próprio celular.</strong> Quando a ficha estiver alinhada e estável, o app calcula acertos e erros. A leitura é uma estimativa: confira as respostas sinalizadas como duvidosas.</div></div>
+          <div class="tip"><span aria-hidden="true">✓</span><div><strong>Leitura no próprio celular.</strong> Quando a ficha estiver alinhada e estável, o app calcula acertos e erros. Mais de uma marcação na mesma questão anula essa questão; confira também as respostas sinalizadas como duvidosas.</div></div>
           <p class="privacy-note">A câmera é usada somente enquanto esta tela estiver aberta. Imagens são processadas no dispositivo e não são enviadas a um servidor.</p>`;
       }
 
@@ -922,8 +947,8 @@
             imageHeight: canvas.height,
             corners: corners
           };
-          const answers = await recognizeSheet(exam, scan);
-          if (cameraSession === session && detailTab === "camera") showLiveResult(exam, answers);
+          const recognition = await recognizeSheet(exam, scan);
+          if (cameraSession === session && detailTab === "camera") showLiveResult(exam, recognition);
         } catch (error) {
           if (cameraSession !== session) return;
           console.error("A leitura ao vivo falhou.", error);
@@ -1064,16 +1089,18 @@
       }
 
       function showLiveResult(exam, answers) {
-        const correct = answers.reduce(function (sum, answer, index) {
-          return sum + (answer && answer === exam.answerKey[index] ? 1 : 0);
+        const annulledQuestions = answers.annulledQuestions;
+        const correct = answers.answers.reduce(function (sum, answer, index) {
+          return sum + (annulledQuestions.indexOf(index) === -1 && answer && answer === exam.answerKey[index] ? 1 : 0);
         }, 0);
-        const wrong = answers.reduce(function (sum, answer, index) {
-          return sum + (answer && answer !== exam.answerKey[index] ? 1 : 0);
+        const wrong = answers.answers.reduce(function (sum, answer, index) {
+          return sum + (annulledQuestions.indexOf(index) === -1 && answer && answer !== exam.answerKey[index] ? 1 : 0);
         }, 0);
-        const unresolved = answers.length - correct - wrong;
+        const unresolved = answers.answers.length - correct - wrong - annulledQuestions.length;
         const score = correct * exam.totalPoints / exam.questionCount;
-        const details = answers.map(function (answer, index) {
+        const details = answers.answers.map(function (answer, index) {
           const official = exam.answerKey[index];
+          if (annulledQuestions.indexOf(index) !== -1) return `<div class="live-answer annulled">Q${index + 1} · anulada por marcações múltiplas</div>`;
           if (!answer) return `<div class="live-answer uncertain">Q${index + 1} · sem leitura · gabarito ${official}</div>`;
           if (answer === official) return `<div class="live-answer correct">Q${index + 1} · ${answer} ✓</div>`;
           return `<div class="live-answer incorrect">Q${index + 1} · ${answer} ✕ · correto ${official}</div>`;
@@ -1083,6 +1110,7 @@
           <div class="live-stat good"><strong>${correct}</strong><span>acertos</span></div>
           <div class="live-stat bad"><strong>${wrong}</strong><span>erros</span></div>
           <div class="live-stat review"><strong>${unresolved}</strong><span>revisar</span></div>
+          <div class="live-stat annulled"><strong>${annulledQuestions.length}</strong><span>anuladas</span></div>
           </div><div class="live-answers">${details}</div><p>${unresolved ? "Nota provisória: " : "Nota: "}<strong>${formatScore(score, exam.totalPoints)}</strong>${unresolved ? " · confira as respostas sem leitura antes de registrar." : ""}</p>`;
         result.hidden = false;
         document.getElementById("scanAgainButton").hidden = false;
@@ -1168,6 +1196,7 @@
             imageData.data.set(canonical);
             warpedContext.putImageData(imageData, 0, 0);
             const rectified = imageData.data;
+            const annulledQuestions = [];
             const answers = exam.answerKey.map(function (_, questionIndex) {
               const column = questionIndex < 30 ? 0 : 1;
               const row = questionIndex % 30;
@@ -1190,11 +1219,16 @@
               });
               const ordered = ratios.map(function (ratio, index) { return { ratio: ratio, index: index }; })
                 .sort(function (left, right) { return right.ratio - left.ratio; });
-              if (!ordered.length || ordered[0].ratio < 0.30 || (ordered[1] && ordered[1].ratio >= 0.18) ||
+              if (!ordered.length) return null;
+              if (ordered[0].ratio >= 0.30 && ordered[1] && ordered[1].ratio >= 0.18) {
+                annulledQuestions.push(questionIndex);
+                return null;
+              }
+              if (ordered[0].ratio < 0.30 || (ordered[1] && ordered[1].ratio >= 0.18) ||
                   (ordered[1] && ordered[0].ratio - ordered[1].ratio < 0.13)) return null;
               return lettersFor(exam)[ordered[0].index];
             });
-            resolve(answers);
+            resolve({ answers: answers, annulledQuestions: annulledQuestions });
           };
           image.src = scan.dataUrl;
         });
@@ -1230,6 +1264,7 @@
               imageHeight: image.naturalHeight,
               corners: [],
               answers: null,
+              annulledQuestions: [],
               uncertain: []
             };
             render();
@@ -1267,6 +1302,7 @@
             name: newName.value.trim(),
             photo: null,
             answers: Array(exam.questionCount).fill(null),
+            annulledQuestions: [],
             reviewQuestions: [],
             createdAt: new Date().toISOString()
           };
@@ -1276,9 +1312,11 @@
         const previousStudent = isNew ? null : {
           answers: student.answers,
           photo: student.photo,
-          reviewQuestions: student.reviewQuestions
+          reviewQuestions: student.reviewQuestions,
+          annulledQuestions: Array.isArray(student.annulledQuestions) ? student.annulledQuestions.slice() : undefined
         };
         student.answers = activeScan.answers.slice();
+        student.annulledQuestions = activeScan.annulledQuestions.slice();
         student.photo = activeScan.dataUrl;
         student.reviewQuestions = activeScan.uncertain.slice();
         if (isNew) exam.students.push(student);
@@ -1288,6 +1326,8 @@
             student.answers = previousStudent.answers;
             student.photo = previousStudent.photo;
             student.reviewQuestions = previousStudent.reviewQuestions;
+            if (previousStudent.annulledQuestions === undefined) delete student.annulledQuestions;
+            else student.annulledQuestions = previousStudent.annulledQuestions;
           }
           return;
         }
@@ -1401,8 +1441,12 @@
         if (target.dataset.scanQuestion !== undefined) {
           if (!activeScan || !activeScan.answers) return;
           const index = Number(target.dataset.scanQuestion);
-          activeScan.answers[index] = activeScan.answers[index] === target.dataset.option ? null : target.dataset.option;
+          const wasAnnulled = activeScan.annulledQuestions.indexOf(index) !== -1;
+          const clearingAnswer = activeScan.answers[index] === target.dataset.option;
+          activeScan.answers[index] = clearingAnswer ? null : target.dataset.option;
+          activeScan.annulledQuestions = activeScan.annulledQuestions.filter(function (question) { return question !== index; });
           activeScan.uncertain = activeScan.uncertain.filter(function (question) { return question !== index; });
+          if (clearingAnswer && !wasAnnulled) activeScan.uncertain.push(index);
           render();
           return;
         }
@@ -1424,13 +1468,16 @@
           const index = Number(target.dataset.question);
           const previousAnswer = student.answers[index];
           const previousReview = Array.isArray(student.reviewQuestions) ? student.reviewQuestions.slice() : null;
+          const previousAnnulled = Array.isArray(student.annulledQuestions) ? student.annulledQuestions.slice() : [];
           student.answers[index] = student.answers[index] === target.dataset.option ? null : target.dataset.option;
+          student.annulledQuestions = previousAnnulled.filter(function (question) { return question !== index; });
           if (Array.isArray(student.reviewQuestions)) {
             student.reviewQuestions = student.reviewQuestions.filter(function (question) { return question !== index; });
           }
           if (saveState()) render();
           else {
             student.answers[index] = previousAnswer;
+            student.annulledQuestions = previousAnnulled;
             if (previousReview) student.reviewQuestions = previousReview;
           }
           return;
@@ -1559,6 +1606,7 @@
           name: String(new FormData(form).get("name")).trim(),
           photo: photo,
           answers: Array(exam.questionCount).fill(null),
+          annulledQuestions: [],
           reviewQuestions: [],
           createdAt: new Date().toISOString()
         };
