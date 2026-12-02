@@ -139,7 +139,7 @@
     .dialog-head h2 { margin: 0; font-size: 17px; }
     .dialog-head p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
     .close-button { width: 29px; height: 29px; display: grid; place-items: center; border: 0; border-radius: 7px; background: #f4f5f8; color: #697488; font-size: 18px; }
-    .dialog-form { display: grid; gap: 14px; padding: 18px 21px 21px; }
+    .dialog-form { display: grid; gap: 14px; max-height: calc(90vh - 82px); overflow-y: auto; padding: 18px 21px 21px; }
     .field { display: grid; gap: 6px; }
     .field label { color: #475267; font-size: 12px; font-weight: 710; }
     .field input, .field select { width: 100%; min-height: 41px; padding: 9px 11px; border: 1px solid #dfe4ec; border-radius: 8px; background: white; color: var(--ink); }
@@ -276,10 +276,15 @@
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <dialog id="examDialog" aria-labelledby="examDialogTitle">
-    <div class="dialog-head"><div><h2 id="examDialogTitle">Criar prova</h2><p>Defina a turma e o formato do gabarito.</p></div><button class="close-button" type="button" data-close="examDialog" aria-label="Fechar">×</button></div>
+    <div class="dialog-head"><div><h2 id="examDialogTitle">Criar prova</h2><p>Identifique o curso, a turma e a disciplina da avaliação.</p></div><button class="close-button" type="button" data-close="examDialog" aria-label="Fechar">×</button></div>
     <form class="dialog-form" id="examForm">
       <div class="field"><label for="examName">Nome da prova</label><input id="examName" name="name" required maxlength="80" placeholder="Ex.: Avaliação de Ciências — Unidade 2"></div>
-      <div class="field"><label for="className">Turma</label><input id="className" name="className" required maxlength="50" placeholder="Ex.: 8º ano A"></div>
+      <div class="field"><label for="courseName">Curso técnico</label><select id="courseName" name="courseName" required><option value="">Selecione o curso</option><option value="Técnico em Análises Clínicas">Técnico em Análises Clínicas</option><option value="Técnico em Informática">Técnico em Informática</option></select></div>
+      <div class="field-row">
+        <div class="field"><label for="schoolYear">Ano</label><select id="schoolYear" name="schoolYear" required><option value="">Selecione</option><option value="1">1º ano</option><option value="2">2º ano</option><option value="3">3º ano</option></select></div>
+        <div class="field"><label for="className">Turma</label><input id="className" name="className" required maxlength="50" placeholder="Ex.: A"></div>
+      </div>
+      <div class="field"><label for="subject">Disciplina</label><input id="subject" name="subject" required maxlength="80" placeholder="Ex.: Biologia ou Programação"></div>
       <div class="field-row">
         <div class="field"><label for="questionCount">Questões</label><input id="questionCount" name="questionCount" type="number" min="1" max="60" value="10" required></div>
         <div class="field"><label for="alternativeCount">Alternativas</label><select id="alternativeCount" name="alternativeCount"><option value="4">4 (A–D)</option><option value="5" selected>5 (A–E)</option><option value="3">3 (A–C)</option></select></div>
@@ -305,6 +310,8 @@
       "use strict";
       const STORAGE_KEY = "nota-clara-data-v1";
       const LETTERS = ["A", "B", "C", "D", "E"];
+      const COURSES = ["Técnico em Análises Clínicas", "Técnico em Informática"];
+      const SCHOOL_YEARS = ["1", "2", "3"];
       const content = document.getElementById("appContent");
       const toast = document.getElementById("toast");
       let state = loadState();
@@ -382,6 +389,24 @@
           " / " + new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(points);
       }
 
+      function examContext(exam) {
+        const parts = [];
+        if (exam.courseName) parts.push(escapeHtml(exam.courseName));
+        if (exam.schoolYear) parts.push(escapeHtml(exam.schoolYear) + "º ano");
+        if (exam.className) {
+          parts.push(exam.courseName || exam.schoolYear ? "Turma " + escapeHtml(exam.className) : escapeHtml(exam.className));
+        }
+        return parts.join(" · ");
+      }
+
+      function examDescriptor(exam) {
+        return [examContext(exam), exam.subject ? escapeHtml(exam.subject) : ""].filter(Boolean).join(" · ");
+      }
+
+      function questionCountLabel(exam) {
+        return exam.questionCount + (exam.questionCount === 1 ? " questão" : " questões");
+      }
+
       function dateLabel(iso) {
         return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", year: "numeric" }).format(new Date(iso));
       }
@@ -437,8 +462,8 @@
       function examRow(exam) {
         const keyReady = exam.answerKey.every(Boolean);
         return `<div class="exam-row" role="button" tabindex="0" data-open-exam="${escapeHtml(exam.id)}">
-          <div class="exam-main"><span class="exam-title">${escapeHtml(exam.title)}</span><span class="exam-sub">${escapeHtml(exam.className)} · Criada em ${dateLabel(exam.createdAt)}</span></div>
-          <span class="row-meta hide-mobile">${exam.questionCount} questões</span>
+          <div class="exam-main"><span class="exam-title">${escapeHtml(exam.title)}</span><span class="exam-sub">${examDescriptor(exam)} · Criada em ${dateLabel(exam.createdAt)}</span></div>
+          <span class="row-meta hide-mobile">${questionCountLabel(exam)}</span>
           <span class="row-meta hide-tablet">${exam.students.length} ${exam.students.length === 1 ? "estudante" : "estudantes"}</span>
           <span class="status ${keyReady ? "ready" : ""}"><span class="status-dot"></span>${keyReady ? "Gabarito pronto" : "Falta gabarito"}</span>
           <span class="row-meta hide-tablet">${exam.students.length ? `${exam.students.length} resultado${exam.students.length === 1 ? "" : "s"}` : "Sem resultados"}</span>
@@ -468,7 +493,7 @@
 
         content.innerHTML = `
           <button class="back-link" type="button" data-view="exams">← Voltar às provas</button>
-          <div class="detail-title"><div><h1>${escapeHtml(exam.title)}</h1><p>${escapeHtml(exam.className)} · ${exam.questionCount} questões · Valor ${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(exam.totalPoints)} pontos</p></div>
+          <div class="detail-title"><div><h1>${escapeHtml(exam.title)}</h1><p>${examDescriptor(exam)} · ${questionCountLabel(exam)} · Valor ${new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(exam.totalPoints)} pontos</p></div>
             <div class="detail-actions"><button class="button secondary" type="button" data-action="print-sheet">▧ Fichas</button><button class="button secondary" type="button" data-action="open-camera">📷 Câmera ao vivo</button><button class="button secondary" type="button" data-action="scan-batch">▧ Escolher fotos</button><button class="button secondary" type="button" data-action="export-exam">↧ Exportar</button><button class="button" type="button" data-action="new-student">＋ Estudante</button><button class="button danger" type="button" data-action="delete-exam">Excluir</button><input class="visually-hidden" id="scanFileInput" type="file" accept="image/*" multiple hidden></div>
           </div>
           <div class="tabs" role="tablist" aria-label="Conteúdo da prova"><button class="tab ${isKey ? "active" : ""}" type="button" role="tab" aria-selected="${isKey}" data-tab="key">Gabarito <span class="status ${keyReady ? "ready" : ""}"><span class="status-dot"></span>${exam.answerKey.filter(Boolean).length}/${exam.questionCount}</span></button><button class="tab ${!isKey ? "active" : ""}" type="button" role="tab" aria-selected="${!isKey}" data-tab="students">Respostas da turma (${exam.students.length})</button></div>
@@ -500,11 +525,11 @@
         const rows = getAllStudents().map(function (entry) {
           const result = scoreFor(entry.exam, entry.student);
           const complete = entry.student.answers.every(Boolean) && entry.exam.answerKey.every(Boolean);
-          return `<tr><td><strong>${escapeHtml(entry.student.name)}</strong></td><td>${escapeHtml(entry.exam.title)}</td><td>${escapeHtml(entry.exam.className)}</td><td>${complete ? formatScore(result.score, entry.exam.totalPoints) : "Em correção"}</td><td>${complete ? `${result.correct}/${entry.exam.questionCount}` : `${result.answered}/${entry.exam.questionCount}`}</td><td><button class="text-link" type="button" data-open-exam="${escapeHtml(entry.exam.id)}" data-open-tab="students">Abrir prova →</button></td></tr>`;
+          return `<tr><td><strong>${escapeHtml(entry.student.name)}</strong></td><td>${escapeHtml(entry.exam.title)}</td><td>${examContext(entry.exam)}</td><td>${entry.exam.subject ? escapeHtml(entry.exam.subject) : "—"}</td><td>${complete ? formatScore(result.score, entry.exam.totalPoints) : "Em correção"}</td><td>${complete ? `${result.correct}/${entry.exam.questionCount}` : `${result.answered}/${entry.exam.questionCount}`}</td><td><button class="text-link" type="button" data-open-exam="${escapeHtml(entry.exam.id)}" data-open-tab="students">Abrir prova →</button></td></tr>`;
         }).join("");
         content.innerHTML = `<div class="welcome"><div><h1>Resultados</h1><p>Notas calculadas a partir das respostas conferidas.</p></div><button class="button" type="button" data-action="export-all">↧ Exportar para Excel</button></div>
           <section class="panel"><div class="panel-head"><div><h2>Notas dos estudantes</h2><p>${getAllStudents().length} ${getAllStudents().length === 1 ? "folha registrada" : "folhas registradas"}</p></div></div>
-          ${rows ? `<div class="results-table-wrap"><table class="results-table"><thead><tr><th>Estudante</th><th>Prova</th><th>Turma</th><th>Nota</th><th>Acertos / respostas</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><span class="empty-icon" aria-hidden="true">▥</span><h3>As notas vão aparecer aqui</h3><p>Cadastre uma prova, preencha o gabarito e adicione estudantes para acompanhar os resultados.</p><button class="button" type="button" data-view="exams">Ver minhas provas</button></div>`}</section>`;
+          ${rows ? `<div class="results-table-wrap"><table class="results-table"><thead><tr><th>Estudante</th><th>Prova</th><th>Curso / ano / turma</th><th>Disciplina</th><th>Nota</th><th>Acertos / respostas</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<div class="empty"><span class="empty-icon" aria-hidden="true">▥</span><h3>As notas vão aparecer aqui</h3><p>Cadastre uma prova, preencha o gabarito e adicione estudantes para acompanhar os resultados.</p><button class="button" type="button" data-view="exams">Ver minhas provas</button></div>`}</section>`;
       }
 
       function openExam(id, tab) {
@@ -529,7 +554,7 @@
       }
 
       function exportRows(exams) {
-        const columns = ["Prova", "Turma", "Estudante", "Nota", "Valor total", "Acertos", "Questões", "Percentual"].concat(
+        const columns = ["Prova", "Curso técnico", "Ano", "Turma", "Disciplina", "Estudante", "Nota", "Valor total", "Acertos", "Questões", "Percentual"].concat(
           exams.length === 1 ? exams[0].answerKey.map(function (_, index) { return "Q" + (index + 1); }) : []
         );
         const data = [columns];
@@ -537,7 +562,7 @@
           exam.students.forEach(function (student) {
             const result = scoreFor(exam, student);
             const complete = student.answers.every(Boolean) && exam.answerKey.every(Boolean);
-            const row = [exam.title, exam.className, student.name, complete ? result.score.toFixed(2).replace(".", ",") : "", exam.totalPoints, result.correct, exam.questionCount, complete ? (result.score / exam.totalPoints * 100).toFixed(1).replace(".", ",") + "%" : ""];
+            const row = [exam.title, exam.courseName || "", exam.schoolYear ? exam.schoolYear + "º ano" : "", exam.className, exam.subject || "", student.name, complete ? result.score.toFixed(2).replace(".", ",") : "", exam.totalPoints, result.correct, exam.questionCount, complete ? (result.score / exam.totalPoints * 100).toFixed(1).replace(".", ",") + "%" : ""];
             if (exams.length === 1) row.push.apply(row, student.answers.map(function (answer) { return answer || ""; }));
             data.push(row);
           });
@@ -588,6 +613,9 @@
         if (!value || value.format !== "nota-clara-backup" || value.version !== 1 || !Array.isArray(value.exams)) return false;
         return value.exams.every(function (exam) {
           if (!exam || typeof exam.id !== "string" || typeof exam.title !== "string" ||
+              (exam.courseName !== undefined && !COURSES.includes(exam.courseName)) ||
+              (exam.schoolYear !== undefined && !SCHOOL_YEARS.includes(String(exam.schoolYear))) ||
+              (exam.subject !== undefined && typeof exam.subject !== "string") ||
               typeof exam.className !== "string" || !Number.isInteger(exam.questionCount) ||
               exam.questionCount < 1 || exam.questionCount > 60 ||
               ![3, 4, 5].includes(exam.alternativeCount) ||
@@ -650,7 +678,8 @@
         }).join("");
         const card = `<rect x="26" y="26" width="24" height="24" fill="#000"/><rect x="750" y="26" width="24" height="24" fill="#000"/><rect x="750" y="1081" width="24" height="24" fill="#000"/><rect x="26" y="1081" width="24" height="24" fill="#000"/>
           <text x="400" y="70" text-anchor="middle" textLength="650" lengthAdjust="spacingAndGlyphs" font-family="Arial,sans-serif" font-size="25" font-weight="700" fill="#111">${escapeHtml(exam.title)}</text>
-          <text x="400" y="99" text-anchor="middle" font-family="Arial,sans-serif" font-size="15" fill="#333">${escapeHtml(exam.className)} · ${exam.questionCount} questões · Código ${examCode(exam)}</text>
+          <text x="400" y="97" text-anchor="middle" textLength="650" lengthAdjust="spacingAndGlyphs" font-family="Arial,sans-serif" font-size="12" fill="#333">${examContext(exam)}</text>
+          <text x="400" y="120" text-anchor="middle" textLength="650" lengthAdjust="spacingAndGlyphs" font-family="Arial,sans-serif" font-size="13" fill="#333">${exam.subject ? escapeHtml(exam.subject) + " · " : ""}${questionCountLabel(exam)} · Código ${examCode(exam)}</text>
           <text x="93" y="145" font-family="Arial,sans-serif" font-size="14" font-weight="700" fill="#111">Nome do estudante:</text><line x1="222" y1="148" x2="707" y2="148" stroke="#555" stroke-width="1"/>
           <text x="93" y="174" font-family="Arial,sans-serif" font-size="11" fill="#333">Use lápis escuro. Preencha uma única bolha por questão. Não dobre nem cubra os quadrados pretos dos cantos.</text>
           ${questions}
@@ -722,7 +751,7 @@
             return `<option value="${escapeHtml(student.id)}">${escapeHtml(student.name)}</option>`;
           }).join("");
           content.innerHTML = `<button class="back-link" type="button" data-action="cancel-scan">← Cancelar leitura</button>
-            <div class="detail-title"><div><h1>Conferir folha ${scanIndex + 1} de ${total}</h1><p>${escapeHtml(activeScan.fileName)} · ${escapeHtml(exam.title)}</p></div><span class="uncertain-badge">${activeScan.uncertain.length ? `⚠ ${activeScan.uncertain.length} para revisar` : "✓ Leitura inicial concluída"}</span></div>
+            <div class="detail-title"><div><h1>Conferir folha ${scanIndex + 1} de ${total}</h1><p>${escapeHtml(activeScan.fileName)} · ${escapeHtml(exam.title)} · ${examDescriptor(exam)}</p></div><span class="uncertain-badge">${activeScan.uncertain.length ? `⚠ ${activeScan.uncertain.length} para revisar` : "✓ Leitura inicial concluída"}</span></div>
             <section class="section-card"><h2>Revise antes de salvar</h2><p>A leitura é uma sugestão baseada nos círculos preenchidos. Confira todas as alternativas, principalmente as marcadas em âmbar.</p>
               <div class="scan-tools"><div class="field"><label for="scanStudentSelect">Estudante</label><select id="scanStudentSelect"><option value="">Selecione ou cadastre</option>${studentOptions}<option value="__new__">＋ Cadastrar estudante…</option></select></div><div class="field" id="scanNewStudentField" hidden><label for="scanNewStudentName">Nome do estudante</label><input id="scanNewStudentName" maxlength="80" placeholder="Nome e sobrenome"></div>
               <span class="scan-progress">Foto ${scanIndex + 1}/${total}</span></div>
@@ -789,7 +818,7 @@
 
       function renderCameraScreen(exam) {
         content.innerHTML = `<button class="back-link" type="button" data-action="cancel-camera">← Voltar à prova</button>
-          <div class="detail-title"><div><h1>Leitura ao vivo</h1><p>${escapeHtml(exam.title)} · aponte para uma ficha inteira, em pé, com os quatro marcadores visíveis.</p></div></div>
+          <div class="detail-title"><div><h1>Leitura ao vivo</h1><p>${escapeHtml(exam.title)} · ${examDescriptor(exam)} · aponte para uma ficha inteira, em pé, com os quatro marcadores visíveis.</p></div></div>
           <section class="section-card"><p class="camera-status" id="cameraStatus" role="status">Solicitando acesso à câmera traseira…</p>
             <div class="camera-frame"><video class="camera-video" id="liveCameraVideo" autoplay muted playsinline aria-label="Prévia da câmera traseira"></video><canvas class="camera-overlay" id="cameraOverlay" aria-hidden="true"></canvas></div>
             <div id="liveResult" class="live-result" hidden></div>
@@ -1453,14 +1482,25 @@
         const data = new FormData(form);
         const questionCount = Number(data.get("questionCount"));
         const totalPoints = Number(data.get("totalPoints"));
+        const courseName = String(data.get("courseName") || "");
+        const schoolYear = String(data.get("schoolYear") || "");
+        const className = String(data.get("className") || "").trim();
+        const subject = String(data.get("subject") || "").trim();
         if (!Number.isInteger(questionCount) || questionCount < 1 || questionCount > 60 || !Number.isFinite(totalPoints) || totalPoints <= 0) {
           notify("Confira a quantidade de questões e o valor da prova.", true);
+          return;
+        }
+        if (!COURSES.includes(courseName) || !SCHOOL_YEARS.includes(schoolYear) || !className || !subject) {
+          notify("Confira o curso, o ano, a turma e a disciplina da prova.", true);
           return;
         }
         const exam = {
           id: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2),
           title: String(data.get("name")).trim(),
-          className: String(data.get("className")).trim(),
+          courseName: courseName,
+          schoolYear: schoolYear,
+          className: className,
+          subject: subject,
           questionCount: questionCount,
           alternativeCount: Number(data.get("alternativeCount")),
           totalPoints: totalPoints,
